@@ -1,12 +1,21 @@
-version: "3.9"
-
 services:
   postgis:
     image: postgis/postgis:16-3.4
+    restart: on-failure
+    shm_size: '256mb'
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-pemba_traffic}
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      # Limit PostgreSQL shared_buffers to reduce memory usage on Docker Desktop
+      POSTGRES_INITDB_ARGS: "--encoding=UTF-8"
+      PGDATA: /var/lib/postgresql/data/pgdata
+    command: >
+      postgres
+      -c shared_buffers=64MB
+      -c work_mem=4MB
+      -c maintenance_work_mem=32MB
+      -c max_connections=20
     volumes:
       - pgdata:/var/lib/postgresql/data
     ports:
@@ -15,11 +24,13 @@ services:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 10
+      start_period: 30s
 
   backend:
     build:
       context: ./backend
+    restart: on-failure
     env_file:
       - ./backend/.env
     environment:
@@ -48,6 +59,7 @@ services:
   frontend:
     build:
       context: ./frontend
+    restart: on-failure
     environment:
       - VITE_API_URL=/api
       - VITE_WS_URL=/ws

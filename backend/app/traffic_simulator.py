@@ -113,7 +113,7 @@ class VehicleAgent:
             p2 = self.graph.nodes[v]
             self.edge_geom = LineString([(p1['x'], p1['y']), (p2['x'], p2['y'])])
 
-    def update(self, dt_seconds: float):
+    def update(self, dt_seconds: float, geofences=None):
         """Update vehicle position based on speed and time delta."""
         if not self.path or not self.edge_geom:
             return
@@ -138,25 +138,36 @@ class VehicleAgent:
         self.lat = point.y
         self.lon = point.x
         
-        # Geofencing Check (Simulated for Pemba region)
-        # Bounding box or radius check from center
-        self._check_geofence()
+        # Geofencing Check
+        self._check_geofence(geofences)
 
-    def _check_geofence(self):
-        """Simple radius-based geofence check."""
-        from math import radians, cos, sin, asin, sqrt
-        
-        def haversine(lon1, lat1, lon2, lat2):
-            lon1, lat1, lon2, lat2 = map(radians, [lon1, lat1, lon2, lat2])
-            dlon = lon2 - lon1 
-            dlat = lat2 - lat1 
-            a = sin(dlat/2)**2 + cos(lat1) * cos(lat2) * sin(dlon/2)**2
-            c = 2 * asin(sqrt(a)) 
-            r = 6371 # Radius of earth in kilometers
-            return c * r
+    def _check_geofence(self, geofences=None):
+        """Check if vehicle is inside ANY geofence zone. If no zones exist, default to 5km radius check."""
+        if not geofences:
+            from math import radians, cos, sin, asin, sqrt
+            
+            def haversine(lon1, lat1, lon2, lat2):
+                lon1, lat1, lon2, lat2 = map(radians, [lon1, lat1, lon2, lat2])
+                dlon = lon2 - lon1 
+                dlat = lat2 - lat1 
+                a = sin(dlat/2)**2 + cos(lat1) * cos(lat2) * sin(dlon/2)**2
+                c = 2 * asin(sqrt(a)) 
+                r = 6371 # Radius of earth in kilometers
+                return c * r
 
-        dist = haversine(self.lon, self.lat, FALLBACK_CENTER[1], FALLBACK_CENTER[0])
-        self.outside_geofence = dist > 5.0 # 5km geofence
+            dist = haversine(self.lon, self.lat, FALLBACK_CENTER[1], FALLBACK_CENTER[0])
+            self.outside_geofence = dist > 5.0 # 5km geofence
+            return
+            
+        # Check against custom polygons
+        p = Point(self.lon, self.lat)
+        for zone in geofences:
+            if zone.contains(p):
+                self.outside_geofence = False
+                return
+                
+        # If not inside any of the defined zones, raise alert
+        self.outside_geofence = True
 
 
 class TrafficSimulator:
@@ -181,10 +192,27 @@ class TrafficSimulator:
         
         logging.info("Simulation started.")
         
+        from .database import SessionLocal
+        from .models import GeofenceZone
+        from geoalchemy2.shape import to_shape
+        
         last_time = time.time()
+        last_geofence_update = 0
+        current_geofences = []
         
         while self.running:
             current_time = time.time()
+            
+            # Periodically fetch custom geofences from DB
+            if current_time - last_geofence_update > 5:
+                try:
+                    with SessionLocal() as db:
+                        db_zones = db.query(GeofenceZone).all()
+                        current_geofences = [to_shape(z.geometry) for z in db_zones]
+                except Exception as e:
+                    logging.error(f"Failed to fetch geofences: {e}")
+                last_geofence_update = current_time
+
             dt = current_time - last_time
             last_time = current_time
             
@@ -193,8 +221,13 @@ class TrafficSimulator:
             
             self.edge_counts.clear()
             batch = []
+            
+            avg_speed = 0.0
+            
             for agent in self.agents:
-                agent.update(dt)
+                agent.update(dt, current_geofences)
+                avg_speed += agent.speed_kmh
+                
                 # Count current edge
                 if agent.current_u and agent.current_v:
                     key = (agent.current_u, agent.current_v)
@@ -209,6 +242,8 @@ class TrafficSimulator:
                     "geofence_alert": getattr(agent, 'outside_geofence', False)
                 })
             
+            avg_speed = avg_speed / len(self.agents) if self.agents else 0.0
+
             # Sync with shared state for routing engine
             traffic_state.edge_counts = self.edge_counts.copy()
             
@@ -216,7 +251,7 @@ class TrafficSimulator:
             # Broadcast traffic state occasionally or include in batch?
             # Let's include a summary of "hot" edges
             hot_edges = [[u, v, count] for (u, v), count in self.edge_counts.items() if count > 0]
-            await send_callable({"type": "traffic_update", "edges": hot_edges})
+            await send_callable({"type": "traffic_update", "edges": hot_edges, "avg_speed_kmh": round(avg_speed, 1)})
             
             await asyncio.sleep(0.5) # Update at 2Hz
 

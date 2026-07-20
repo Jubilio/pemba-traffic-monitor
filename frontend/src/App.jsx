@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import MapLayout from './components/MapLayout';
 import Sidebar from './components/Sidebar';
-import TrafficChart from './components/TrafficChart';
+import AnalyticsDashboard from './components/AnalyticsDashboard';
 
 function resolveApiBase() {
   const v = import.meta.env.VITE_API_URL || '/api';
@@ -20,12 +20,19 @@ export default function App() {
   const [roads, setRoads] = useState(null);
   const [heat, setHeat] = useState([]);
   const [trafficData, setTrafficData] = useState({});
+  const [avgSpeed, setAvgSpeed] = useState(0);
   const [notif, setNotif] = useState('');
-  const [picking, setPicking] = useState(null); // 'origin' or 'dest' or null
+  const [notifType, setNotifType] = useState('info'); // 'info' | 'alert'
+  const [picking, setPicking] = useState(null);
   const [origin, setOrigin] = useState(null);
   const [dest, setDest] = useState(null);
   const [k, setK] = useState(3);
   const [selectedRouteRank, setSelectedRouteRank] = useState(1);
+
+  // Geofence state
+  const [geofences, setGeofences] = useState([]);
+  const [drawing, setDrawing] = useState(false);
+  const [activeTab, setActiveTab] = useState('routing');
 
   // Load road data
   useEffect(() => {
@@ -35,45 +42,49 @@ export default function App() {
       .catch((err) => console.error(err));
   }, []);
 
-  // Poll heatmap
-  useEffect(() => {
-    const interval = setInterval(() => {
-      fetch(`${apiBase}/heatmap`)
-        .then((r) => r.json())
-        .then((data) => setHeat(data.points || []))
-        .catch(() => {});
-    }, 3000);
-    return () => clearInterval(interval);
+  // Load geofences
+  const loadGeofences = useCallback(() => {
+    fetch(`${apiBase}/geofences/`)
+      .then(r => r.json())
+      .then(data => setGeofences(Array.isArray(data) ? data : []))
+      .catch(() => {});
   }, []);
 
-    // WebSocket for live vehicles
-    useEffect(() => {
-      let ws;
-      try {
-        // Use relative URL to leverage Vite proxy at /ws
-        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const wsUrl = `${protocol}//${window.location.host}/ws/vehicles`;
-        ws = new WebSocket(wsUrl);
-        ws.onmessage = (event) => {
-          const data = JSON.parse(event.data);
-          if (data.type === 'vehicle_batch') {
-            setVehicles(data.pings);
-            setHeat(data.pings.map(v => [v.lat, v.lon]));
-            
-            // Notification for geofence alerts
-            const alerting = data.pings.filter(v => v.geofence_alert);
-            if (alerting.length > 0) {
-              setNotif(`ALERT: ${alerting.length} vehicle(s) outside Pemba safe zone!`);
-            }
-          } else if (data.type === 'traffic_update') {
-            // Convert list of [u, v, count] to mapping object "u-v": count
-            const nextTraffic = {};
-            data.edges.forEach(([u, v, count]) => {
-              nextTraffic[`${u}-${v}`] = count;
-            });
-            setTrafficData(nextTraffic);
+  useEffect(() => {
+    loadGeofences();
+    const interval = setInterval(loadGeofences, 10000);
+    return () => clearInterval(interval);
+  }, [loadGeofences]);
+
+  // WebSocket for live vehicles
+  useEffect(() => {
+    let ws;
+    try {
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${protocol}//${window.location.host}/ws/vehicles`;
+      ws = new WebSocket(wsUrl);
+      ws.onmessage = (event) => {
+        const data = JSON.parse(event.data);
+        if (data.type === 'vehicle_batch') {
+          setVehicles(data.pings);
+          setHeat(data.pings.map(v => [v.lat, v.lon]));
+
+          const alerting = data.pings.filter(v => v.geofence_alert);
+          if (alerting.length > 0) {
+            setNotif(`⚠️ ALERTA: ${alerting.length} veículo(s) fora da zona segura!`);
+            setNotifType('alert');
           }
-        };
+        } else if (data.type === 'traffic_update') {
+          const nextTraffic = {};
+          (data.edges || []).forEach(([u, v, count]) => {
+            nextTraffic[`${u}-${v}`] = count;
+          });
+          setTrafficData(nextTraffic);
+          if (data.avg_speed_kmh !== undefined) {
+            setAvgSpeed(data.avg_speed_kmh);
+          }
+        }
+      };
       ws.onopen = () => {
         try { ws.send('hello'); } catch {}
       };
@@ -81,34 +92,33 @@ export default function App() {
       console.error(e);
     }
     return () => {
-      if (ws) {
-        if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
-          ws.close();
-        }
+      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+        ws.close();
       }
     };
   }, []);
+
+  const showNotif = (msg, type = 'info') => {
+    setNotif(msg);
+    setNotifType(type);
+  };
 
   const handlePlanRoute = async (o, d, kk) => {
     try {
       const res = await fetch(`${apiBase}/route`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          origin: [o.lng, o.lat],
-          destination: [d.lng, d.lat],
-          k: kk || 3,
-        }),
+        body: JSON.stringify({ origin: [o.lng, o.lat], destination: [d.lng, d.lat], k: kk || 3 }),
       });
       if (!res.ok) throw new Error(await res.text());
       const data = await res.json();
       setRoute(data);
-      setSelectedRouteRank(1); // Default to primary
+      setSelectedRouteRank(1);
       const count = data.features ? data.features.length : 0;
-      setNotif(`Plotted ${count} route${count === 1 ? '' : 's'}.`);
+      showNotif(`✅ ${count} rota(s) calculada(s)!`, 'info');
     } catch (e) {
       console.error(e);
-      setNotif('Failed to plan route');
+      showNotif('❌ Falha ao calcular rota', 'alert');
     }
   };
 
@@ -117,12 +127,85 @@ export default function App() {
     setDest(null);
     setRoute(null);
     setSelectedRouteRank(1);
-    setNotif('Selection cleared');
+    showNotif('Seleção limpa', 'info');
   };
+
+  const handleZoneCreated = async (geometry) => {
+    setDrawing(false);
+    const name = prompt('Nome para esta zona de geofence:', 'Zona Restrita') || 'Zona Personalizada';
+    try {
+      const res = await fetch(`${apiBase}/geofences/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, geometry }),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      showNotif(`🛡️ Zona "${name}" criada!`, 'info');
+      loadGeofences();
+    } catch (e) {
+      showNotif('❌ Falha ao salvar zona', 'alert');
+    }
+  };
+
+  const handleDeleteGeofence = async (id) => {
+    try {
+      await fetch(`${apiBase}/geofences/${id}`, { method: 'DELETE' });
+      showNotif('Zona removida', 'info');
+      loadGeofences();
+    } catch (e) {
+      showNotif('Falha ao remover zona', 'alert');
+    }
+  };
+
+  // Geofence panel content
+  const geofencePanel = (
+    <div className="control-group">
+      <h3>🛡️ Zonas de Geofence</h3>
+      <p className="hint">
+        Desenhe áreas poligonais personalizadas no mapa. Veículos fora dessas zonas geram alertas.
+      </p>
+      <button
+        className={`btn btn-primary ${drawing ? 'btn-drawing' : ''}`}
+        onClick={() => { setDrawing(!drawing); setActiveTab('geofence'); }}
+      >
+        {drawing ? '✏️ A desenhar... (clique no mapa)' : '✏️ Desenhar Nova Zona'}
+      </button>
+
+      {geofences.length === 0 ? (
+        <p className="hint" style={{ textAlign: 'center', marginTop: '0.5rem' }}>
+          Nenhuma zona definida. A usar raio padrão de 5 km.
+        </p>
+      ) : (
+        <div className="geofence-list">
+          {geofences.map(zone => (
+            <div key={zone.id} className="geofence-list-item">
+              <span className="geofence-zone-icon">🛡️</span>
+              <span className="geofence-zone-name">{zone.name}</span>
+              <button
+                className="geofence-delete-btn"
+                onClick={() => handleDeleteGeofence(zone.id)}
+                title="Remover zona"
+              >✕</button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
+  const analyticsPanel = (
+    <AnalyticsDashboard
+      vehicles={vehicles}
+      trafficData={trafficData}
+      avgSpeed={avgSpeed}
+      geofences={geofences}
+      onDeleteGeofence={handleDeleteGeofence}
+    />
+  );
 
   return (
     <div className="app-layout">
-      <MapLayout 
+      <MapLayout
         roads={roads}
         route={route}
         vehicles={vehicles}
@@ -133,8 +216,11 @@ export default function App() {
         setPicking={setPicking}
         setOrigin={setOrigin}
         setDest={setDest}
+        geofences={geofences}
+        drawing={drawing}
+        onZoneCreated={handleZoneCreated}
       />
-      
+
       <Sidebar
         origin={origin}
         dest={dest}
@@ -147,12 +233,17 @@ export default function App() {
         onKChange={setK}
         onPlanRoute={handlePlanRoute}
         onReset={handleReset}
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
       >
-        <TrafficChart vehicles={vehicles} />
+        {[geofencePanel, analyticsPanel]}
       </Sidebar>
 
       {notif && (
-        <div className="notification" onClick={() => setNotif('')}>
+        <div
+          className={`notification ${notifType === 'alert' ? 'alert' : ''}`}
+          onClick={() => setNotif('')}
+        >
           {notif}
         </div>
       )}

@@ -7,7 +7,8 @@ automatic conversion from and to JSON.
 
 from __future__ import annotations
 
-from typing import List, Optional, Tuple
+from typing import List, Optional, Tuple, Any
+from datetime import datetime
 
 from pydantic import BaseModel, Field, validator
 
@@ -91,3 +92,19 @@ class GeocodeResponse(BaseModel):
     """Geocoding response schema."""
 
     results: List[GeocodeResult]
+
+class GeofenceZoneCreate(BaseModel):
+    """Schema for creating a geofence zone."""
+    name: str = "Custom Zone"
+    # Expecting a GeoJSON geometry dictionary
+    geometry: Any
+
+class GeofenceZoneResponse(BaseModel):
+    """Schema for returning a geofence zone."""
+    id: int
+    name: str
+    geometry: Any
+    created_at: datetime
+
+    class Config:
+        orm_mode = True

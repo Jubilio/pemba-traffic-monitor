@@ -40,3 +40,14 @@ class TrafficEvent(Base):
     geometry = Column(Geometry(geometry_type="LINESTRING", srid=4326), nullable=False)
     severity = Column(Integer, nullable=False, default=1)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+class GeofenceZone(Base):
+    """A custom polygonal area for geofencing alerts."""
+
+    __tablename__ = "geofence_zones"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String, nullable=False, default="Custom Zone")
+    # A polygon in WGS84
+    geometry = Column(Geometry(geometry_type="POLYGON", srid=4326), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())

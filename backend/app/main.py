@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
 from . import models, schemas
 from .database import engine
-from .api import vehicles, routing, data, stats, geocoding
+from .api import vehicles, routing, data, stats, geocoding, geofence
 
 # Instantiate FastAPI app
 app = FastAPI(title="Pemba Traffic GIS", openapi_url="/openapi.json")
@@ -49,3 +49,4 @@ app.include_router(routing.router)
 app.include_router(data.router)
 app.include_router(stats.router)
 app.include_router(geocoding.router)
+app.include_router(geofence.router)
