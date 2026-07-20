@@ -130,6 +130,7 @@ export default function MapLayout({
   geofences,
   drawing,
   onZoneCreated,
+  userLocation,
 }) {
   const center = useMemo(() => [-12.974, 40.517], []);
 
@@ -207,6 +208,16 @@ export default function MapLayout({
             <Marker position={end} icon={destIcon} />
           </>
         );
+      })()}
+
+      {/* User Location Marker */}
+      {userLocation && (() => {
+        const userLocIcon = L.divIcon({
+          className: 'custom-div-icon',
+          html: `<div style="background-color:#3b82f6;width:18px;height:18px;border-radius:50%;border:3px solid white;box-shadow:0 0 10px rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;"><div style="width:6px;height:6px;background:white;border-radius:50%;"></div></div>`,
+          iconSize: [18, 18], iconAnchor: [9, 9],
+        });
+        return <Marker position={[userLocation.lat, userLocation.lng]} icon={userLocIcon} zIndexOffset={1000} />;
       })()}
 
       {/* Geofence Zones */}

@@ -8,7 +8,7 @@ from shapely.geometry import shape, mapping
 from .. import models, schemas
 from ..dependencies import get_db
 
-router = APIRouter(prefix="/geofences", tags=["geofences"])
+router = APIRouter(prefix="/api/geofences", tags=["geofences"])
 
 @router.post("/", response_model=schemas.GeofenceZoneResponse)
 def create_geofence(zone: schemas.GeofenceZoneCreate, db: Session = Depends(get_db)):

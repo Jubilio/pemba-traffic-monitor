@@ -9,6 +9,7 @@ export default function Sidebar({
   setSelectedRouteRank,
   onPickOrigin,
   onPickDest,
+  onUseCurrentLocation,
   onKChange,
   onPlanRoute,
   onReset,
@@ -55,13 +56,23 @@ export default function Sidebar({
           <h3>Route Planning</h3>
           <p className="hint">Clique no mapa ou nos botões para selecionar pontos.</p>
 
-          <div className="button-group">
-            <button className={`btn ${origin ? 'active' : ''}`} onClick={onPickOrigin}>
-              {origin ? '✅ Origem Definida' : '📍 Escolher Origem'}
-            </button>
-            <button className={`btn ${dest ? 'active' : ''}`} onClick={onPickDest}>
-              {dest ? '✅ Destino Definido' : '🏁 Escolher Destino'}
-            </button>
+          <div className="button-group" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <div style={{ display: 'flex', gap: '4px' }}>
+              <button className={`btn ${origin ? 'active' : ''}`} onClick={onPickOrigin} style={{ flex: 1 }}>
+                {origin ? '✅ Origem Definida' : '📍 Escolher Origem'}
+              </button>
+              <button className="btn btn-secondary" onClick={() => onUseCurrentLocation('origin')} title="Usar localização atual">
+                🎯 Local Atual
+              </button>
+            </div>
+            <div style={{ display: 'flex', gap: '4px' }}>
+              <button className={`btn ${dest ? 'active' : ''}`} onClick={onPickDest} style={{ flex: 1 }}>
+                {dest ? '✅ Destino Definido' : '🏁 Escolher Destino'}
+              </button>
+              <button className="btn btn-secondary" onClick={() => onUseCurrentLocation('dest')} title="Usar localização atual">
+                🎯 Local Atual
+              </button>
+            </div>
           </div>
 
           <div className="status-display">

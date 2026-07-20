@@ -26,6 +26,7 @@ export default function App() {
   const [picking, setPicking] = useState(null);
   const [origin, setOrigin] = useState(null);
   const [dest, setDest] = useState(null);
+  const [userLocation, setUserLocation] = useState(null);
   const [k, setK] = useState(3);
   const [selectedRouteRank, setSelectedRouteRank] = useState(1);
 
@@ -59,39 +60,63 @@ export default function App() {
   // WebSocket for live vehicles
   useEffect(() => {
     let ws;
-    try {
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${protocol}//${window.location.host}/ws/vehicles`;
-      ws = new WebSocket(wsUrl);
-      ws.onmessage = (event) => {
-        const data = JSON.parse(event.data);
-        if (data.type === 'vehicle_batch') {
-          setVehicles(data.pings);
-          setHeat(data.pings.map(v => [v.lat, v.lon]));
+    let reconnectTimeout;
+    let isMounted = true;
 
-          const alerting = data.pings.filter(v => v.geofence_alert);
-          if (alerting.length > 0) {
-            setNotif(`⚠️ ALERTA: ${alerting.length} veículo(s) fora da zona segura!`);
-            setNotifType('alert');
+    const connectWebSocket = () => {
+      try {
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const wsUrl = `${protocol}//${window.location.host}/ws/vehicles`;
+        ws = new WebSocket(wsUrl);
+        
+        ws.onmessage = (event) => {
+          const data = JSON.parse(event.data);
+          if (data.type === 'vehicle_batch') {
+            setVehicles(data.pings);
+            setHeat(data.pings.map(v => [v.lat, v.lon]));
+
+            const alerting = data.pings.filter(v => v.geofence_alert);
+            if (alerting.length > 0) {
+              setNotif(`⚠️ ALERTA: ${alerting.length} veículo(s) fora da zona segura!`);
+              setNotifType('alert');
+            }
+          } else if (data.type === 'traffic_update') {
+            const nextTraffic = {};
+            (data.edges || []).forEach(([u, v, count]) => {
+              nextTraffic[`${u}-${v}`] = count;
+            });
+            setTrafficData(nextTraffic);
+            if (data.avg_speed_kmh !== undefined) {
+              setAvgSpeed(data.avg_speed_kmh);
+            }
           }
-        } else if (data.type === 'traffic_update') {
-          const nextTraffic = {};
-          (data.edges || []).forEach(([u, v, count]) => {
-            nextTraffic[`${u}-${v}`] = count;
-          });
-          setTrafficData(nextTraffic);
-          if (data.avg_speed_kmh !== undefined) {
-            setAvgSpeed(data.avg_speed_kmh);
+        };
+
+        ws.onopen = () => {
+          try { ws.send('hello'); } catch {}
+        };
+
+        ws.onclose = () => {
+          if (isMounted) {
+            reconnectTimeout = setTimeout(connectWebSocket, 3000);
           }
-        }
-      };
-      ws.onopen = () => {
-        try { ws.send('hello'); } catch {}
-      };
-    } catch (e) {
-      console.error(e);
-    }
+        };
+
+        ws.onerror = () => {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.close();
+          }
+        };
+      } catch (e) {
+        console.error("WebSocket connection error:", e);
+      }
+    };
+
+    connectWebSocket();
+
     return () => {
+      isMounted = false;
+      clearTimeout(reconnectTimeout);
       if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
         ws.close();
       }
@@ -130,6 +155,28 @@ export default function App() {
     showNotif('Seleção limpa', 'info');
   };
 
+  const handleUseCurrentLocation = (type) => {
+    if (!navigator.geolocation) {
+      showNotif('Geolocalização não suportada pelo browser', 'alert');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const { latitude, longitude } = position.coords;
+        const pt = { lat: latitude, lng: longitude };
+        setUserLocation(pt);
+        if (type === 'origin') setOrigin(pt);
+        else if (type === 'dest') setDest(pt);
+        showNotif('Localização atual obtida com sucesso!', 'info');
+      },
+      (error) => {
+        console.error(error);
+        showNotif('Falha ao obter localização atual', 'alert');
+      }
+    );
+  };
+
+
   const handleZoneCreated = async (geometry) => {
     setDrawing(false);
     const name = prompt('Nome para esta zona de geofence:', 'Zona Restrita') || 'Zona Personalizada';
@@ -159,7 +206,7 @@ export default function App() {
 
   // Geofence panel content
   const geofencePanel = (
-    <div className="control-group">
+    <div key="geofence" className="control-group">
       <h3>🛡️ Zonas de Geofence</h3>
       <p className="hint">
         Desenhe áreas poligonais personalizadas no mapa. Veículos fora dessas zonas geram alertas.
@@ -195,6 +242,7 @@ export default function App() {
 
   const analyticsPanel = (
     <AnalyticsDashboard
+      key="analytics"
       vehicles={vehicles}
       trafficData={trafficData}
       avgSpeed={avgSpeed}
@@ -216,6 +264,7 @@ export default function App() {
         setPicking={setPicking}
         setOrigin={setOrigin}
         setDest={setDest}
+        userLocation={userLocation}
         geofences={geofences}
         drawing={drawing}
         onZoneCreated={handleZoneCreated}
@@ -230,6 +279,7 @@ export default function App() {
         setSelectedRouteRank={setSelectedRouteRank}
         onPickOrigin={() => setPicking('origin')}
         onPickDest={() => setPicking('dest')}
+        onUseCurrentLocation={handleUseCurrentLocation}
         onKChange={setK}
         onPlanRoute={handlePlanRoute}
         onReset={handleReset}
