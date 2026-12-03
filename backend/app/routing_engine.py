@@ -12,6 +12,8 @@ from __future__ import annotations
 from typing import List, Tuple
 import random
 
+import logging
+import os
 import osmnx as ox
 import networkx as nx
 import pyproj
@@ -19,7 +21,7 @@ from shapely.geometry import LineString, mapping, Point
 from shapely.ops import transform
 
 from .config import settings
-from . import traffic_state
+from . import data_loader, traffic_state
 
 # Hard-coded fallback centre of Pemba (latitude, longitude).
 FALLBACK_CENTER: Tuple[float, float] = (-12.973203, 40.517799)
@@ -28,32 +30,31 @@ FALLBACK_CENTER: Tuple[float, float] = (-12.973203, 40.517799)
 _road_graph: nx.MultiDiGraph | None = None
 
 
-def _get_place_geom():
-    """Internal helper to fetch the polygon geometry for Pemba."""
-    try:
-        if settings.PEMBA_OSM_RELATION_ID:
-            gdf = ox.geocode_to_gdf(settings.PEMBA_OSM_RELATION_ID, by_osmid=True)
-        else:
-            gdf = ox.geocoder.geocode_to_gdf(settings.PEMBA_QUERY)
-        geom = gdf.iloc[0].geometry
-        if geom is None or ("polygon" not in geom.geom_type.lower()):
-            return None
-        return geom
-    except Exception:
-        return None
-
-
 def get_graph() -> nx.MultiDiGraph:
     """Lazy-initialise and cache the road graph."""
     global _road_graph
     if _road_graph is not None:
         return _road_graph
-    geom = _get_place_geom()
+
+    if os.path.exists(data_loader.GRAPH_CACHE_FILE):
+        try:
+            _road_graph = ox.load_graphml(data_loader.GRAPH_CACHE_FILE)
+            return _road_graph
+        except Exception as exc:
+            logging.warning("[routing_engine] Failed to load cached graph: %s", exc)
+
+    G = data_loader.download_road_graph()
+    if G is not None:
+        os.makedirs(settings.DATA_CACHE_DIR, exist_ok=True)
+        try:
+            ox.save_graphml(G, data_loader.GRAPH_CACHE_FILE)
+        except Exception as exc:
+            logging.warning("[routing_engine] Failed to cache graph: %s", exc)
+        _road_graph = G
+        return _road_graph
+
     try:
-        if geom is not None:
-            _road_graph = ox.graph_from_polygon(geom, network_type="drive")
-        else:
-            _road_graph = ox.graph_from_point(FALLBACK_CENTER, dist=6000, network_type="drive")
+        _road_graph = ox.graph_from_point(FALLBACK_CENTER, dist=6000, network_type="drive")
     except Exception:
         # As a last resort, use the fallback centre with a small radius
         _road_graph = ox.graph_from_point(FALLBACK_CENTER, dist=1000, network_type="drive")
@@ -84,9 +85,8 @@ def shortest_and_alternatives(
     G = get_graph()
     
     try:
-        # 1. Project the graph to its appropriate UTM zone
+        # 1. Project the graph to its appropriate UTM zone (preserve metric edge lengths)
         G_proj = ox.project_graph(G)
-        G_proj = ox.distance.add_edge_lengths(G_proj)
         
         crs_proj = G_proj.graph['crs']
         crs_wgs84 = pyproj.CRS("EPSG:4326")
