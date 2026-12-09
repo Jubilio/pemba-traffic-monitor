@@ -46,9 +46,9 @@ export default function AnalyticsDashboard({ vehicles, trafficData, avgSpeed, ge
   const optimal = Math.max(0, (congestionValues.length || 1) - congested - moderate);
 
   const congestionPie = [
-    { name: 'Optimal', value: optimal || 1 },
-    { name: 'Moderate', value: moderate },
-    { name: 'Congested', value: congested },
+    { name: 'Fluido', value: optimal || 1 },
+    { name: 'Moderado', value: moderate },
+    { name: 'Congestionado', value: congested },
   ];
 
   const geofenceStatusPie = [
@@ -76,26 +76,26 @@ export default function AnalyticsDashboard({ vehicles, trafficData, avgSpeed, ge
   return (
     <div className="analytics-dashboard">
       <h3 className="analytics-title">
-        <span className="title-icon">📊</span> Analytics em Tempo Real
+        Indicadores em tempo real
       </h3>
 
       {/* KPI Cards */}
       <div className="kpi-grid">
         <div className="kpi-card kpi-blue">
           <div className="kpi-value">{vehicles.length}</div>
-          <div className="kpi-label">Veículos Ativos</div>
+          <div className="kpi-label">Veículos activos</div>
         </div>
         <div className="kpi-card kpi-green">
           <div className="kpi-value">{avgSpeed ? avgSpeed.toFixed(1) : '—'}</div>
-          <div className="kpi-label">Vel. Média (km/h)</div>
+          <div className="kpi-label">Velocidade média (km/h)</div>
         </div>
         <div className="kpi-card kpi-red">
           <div className="kpi-value">{alertCount}</div>
-          <div className="kpi-label">Alertas Geofence</div>
+          <div className="kpi-label">Alertas de zona</div>
         </div>
         <div className="kpi-card kpi-yellow">
           <div className="kpi-value">{congested}</div>
-          <div className="kpi-label">Segmentos Cong.</div>
+          <div className="kpi-label">Troços congestionados</div>
         </div>
       </div>
 
@@ -121,7 +121,7 @@ export default function AnalyticsDashboard({ vehicles, trafficData, avgSpeed, ge
 
       {/* Vehicle count + alerts over time */}
       <div className="chart-section">
-        <p className="chart-label">Veículos vs Alertas</p>
+        <p className="chart-label">Veículos e alertas</p>
         <ResponsiveContainer width="100%" height={90}>
           <BarChart data={vehicleHistory.slice(-12)} margin={{ top: 5, right: 5, left: -20, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
@@ -159,7 +159,7 @@ export default function AnalyticsDashboard({ vehicles, trafficData, avgSpeed, ge
         </div>
 
         <div className="pie-block">
-          <p className="chart-label" style={{ textAlign: 'center' }}>Geofence Status</p>
+          <p className="chart-label" style={{ textAlign: 'center' }}>Estado das zonas</p>
           <ResponsiveContainer width="100%" height={100}>
             <PieChart>
               <Pie data={geofenceStatusPie} cx="50%" cy="50%" innerRadius={28} outerRadius={42} paddingAngle={3} dataKey="value">
@@ -179,11 +179,10 @@ export default function AnalyticsDashboard({ vehicles, trafficData, avgSpeed, ge
       {/* Active geofence zones list */}
       {geofences && geofences.length > 0 && (
         <div className="chart-section">
-          <p className="chart-label">Zonas de Geofence Ativas</p>
+          <p className="chart-label">Zonas activas</p>
           <div className="geofence-list">
             {geofences.map(zone => (
               <div key={zone.id} className="geofence-list-item">
-                <span className="geofence-zone-icon">🛡️</span>
                 <span className="geofence-zone-name">{zone.name}</span>
                 <button className="geofence-delete-btn" onClick={() => onDeleteGeofence(zone.id)} title="Remover zona">✕</button>
               </div>

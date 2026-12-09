@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useMemo, useState, useCallback } from 'react';
-import { MapContainer, TileLayer, GeoJSON, Marker, useMap, Polygon } from 'react-leaflet';
+import { MapContainer, TileLayer, ZoomControl, GeoJSON, Marker, useMap, Polygon } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import 'leaflet.heat';
@@ -34,16 +34,29 @@ function MapClickHelper({ picking, onPick }) {
   return null;
 }
 
+function RouteViewport({ route, selectedRouteRank }) {
+  const map = useMap();
+
+  useEffect(() => {
+    const feature = route?.features?.find(
+      (candidate, index) => (candidate.properties?.rank || index + 1) === selectedRouteRank,
+    );
+    if (!feature) return;
+
+    const bounds = L.geoJSON(feature).getBounds();
+    if (bounds.isValid()) {
+      map.fitBounds(bounds, { padding: [44, 44], maxZoom: 16, animate: false });
+    }
+  }, [map, route, selectedRouteRank]);
+
+  return null;
+}
+
 function HeatLayer({ points }) {
   const map = useMap();
   const layerRef = useRef(null);
   useEffect(() => {
-    if (!map) return;
-    if (layerRef.current) {
-      layerRef.current.setLatLngs(points);
-      return;
-    }
-    layerRef.current = L.heatLayer(points, {
+    layerRef.current = L.heatLayer([], {
       radius: 25,
       blur: 20,
       maxZoom: 17,
@@ -55,7 +68,11 @@ function HeatLayer({ points }) {
         layerRef.current = null;
       }
     };
-  }, [map, points]);
+  }, [map]);
+
+  useEffect(() => {
+    layerRef.current.setLatLngs(points);
+  }, [points]);
   return null;
 }
 
@@ -132,7 +149,7 @@ export default function MapLayout({
   onZoneCreated,
   userLocation,
 }) {
-  const center = useMemo(() => [-12.974, 40.517], []);
+  const center = useMemo(() => [-12.974, 40.535], []);
 
   // Style for roads based on dynamic traffic
   const roadStyle = (feature) => {
@@ -145,11 +162,11 @@ export default function MapLayout({
     let opacity = 0.3;
 
     if (count > 2) {
-      color = '#ef4444';
+      color = '#c03330';
       weight = 3;
       opacity = 0.8;
     } else if (count > 0) {
-      color = '#fbbf24';
+      color = '#a25a08';
       weight = 2;
       opacity = 0.6;
     }
@@ -159,13 +176,15 @@ export default function MapLayout({
 
   return (
     <MapContainer center={center} zoom={13} className="map-container" zoomControl={false}>
+      <ZoomControl position="topright" />
       <TileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
-        url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+        url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
 
       {roads && <GeoJSON key={JSON.stringify(trafficData)} data={roads} style={roadStyle} />}
 
+      <RouteViewport route={route} selectedRouteRank={selectedRouteRank} />
       {/* Route Display */}
       {route && (
         <GeoJSON
@@ -245,7 +264,7 @@ export default function MapLayout({
           key={v.id}
           id={v.id}
           position={[v.lat, v.lon]}
-          heading={v.heading}
+          vehicleType={v.vehicle_type}
           outside={v.geofence_alert}
           speed_kmh={v.speed_kmh}
         />

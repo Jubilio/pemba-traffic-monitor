@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import React from 'react';
+
+const routeTime = new Intl.NumberFormat("pt-MZ", { maximumFractionDigits: 1 });
 
 export default function Sidebar({
   origin,
@@ -17,60 +19,64 @@ export default function Sidebar({
   setActiveTab,
   children,
 }) {
+  const primaryRoute = route?.features?.find((feature) => feature.properties?.is_primary) ?? route?.features?.[0];
+  const primaryTime = primaryRoute?.properties?.duration_min;
+
   return (
-    <div className="sidebar glass-panel">
-      {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem' }}>
-        <h2>Pemba Traffic GIS</h2>
-        <button className="btn-reset" onClick={onReset} title="Reset system">
-          <span style={{ marginRight: '4px' }}>🔄</span> Reset
-        </button>
-      </div>
-      <p className="description">Monitoramento em tempo real e planeamento de rotas.</p>
+    <aside className="sidebar" aria-label="Controlo de tráfego">
+      <header className="sidebar-header">
+        <div>
+          <h1>Tráfego em Pemba</h1>
+          <p className="description">Pemba, Cabo Delgado</p>
+        </div>
+      </header>
 
       {/* Tab Navigation */}
-      <div className="tab-nav">
+      <nav className="tab-nav" aria-label="Secções do painel">
         <button
           className={`tab-btn ${activeTab === 'routing' ? 'tab-active' : ''}`}
-          onClick={() => setActiveTab('routing')}
+          aria-pressed={activeTab === 'routing'} onClick={() => setActiveTab('routing')}
         >
-          🗺️ Rotas
+          Rotas
         </button>
         <button
           className={`tab-btn ${activeTab === 'geofence' ? 'tab-active' : ''}`}
-          onClick={() => setActiveTab('geofence')}
+          aria-pressed={activeTab === 'geofence'} onClick={() => setActiveTab('geofence')}
         >
-          🛡️ Geofence
+          Zonas
         </button>
         <button
           className={`tab-btn ${activeTab === 'analytics' ? 'tab-active' : ''}`}
-          onClick={() => setActiveTab('analytics')}
+          aria-pressed={activeTab === 'analytics'} onClick={() => setActiveTab('analytics')}
         >
-          📊 Analytics
+          Indicadores
         </button>
-      </div>
+      </nav>
 
       {/* Routing Tab */}
       {activeTab === 'routing' && (
         <div className="control-group">
-          <h3>Route Planning</h3>
-          <p className="hint">Clique no mapa ou nos botões para selecionar pontos.</p>
+          <div className="section-heading">
+            <h2>Planear rota</h2>
+            <button className="btn-reset" onClick={onReset}>Limpar</button>
+          </div>
+          <p className="hint">Escolha a origem e o destino no mapa ou use a sua localização.</p>
 
           <div className="button-group" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             <div style={{ display: 'flex', gap: '4px' }}>
               <button className={`btn ${origin ? 'active' : ''}`} onClick={onPickOrigin} style={{ flex: 1 }}>
-                {origin ? '✅ Origem Definida' : '📍 Escolher Origem'}
+                {origin ? 'Alterar origem' : 'Escolher origem'}
               </button>
-              <button className="btn btn-secondary" onClick={() => onUseCurrentLocation('origin')} title="Usar localização atual">
-                🎯 Local Atual
+              <button className="btn btn-secondary" onClick={() => onUseCurrentLocation('origin')} aria-label="Usar localização actual como origem">
+                Usar GPS
               </button>
             </div>
             <div style={{ display: 'flex', gap: '4px' }}>
               <button className={`btn ${dest ? 'active' : ''}`} onClick={onPickDest} style={{ flex: 1 }}>
-                {dest ? '✅ Destino Definido' : '🏁 Escolher Destino'}
+                {dest ? 'Alterar destino' : 'Escolher destino'}
               </button>
-              <button className="btn btn-secondary" onClick={() => onUseCurrentLocation('dest')} title="Usar localização atual">
-                🎯 Local Atual
+              <button className="btn btn-secondary" onClick={() => onUseCurrentLocation('dest')} aria-label="Usar localização actual como destino">
+                Usar GPS
               </button>
             </div>
           </div>
@@ -87,9 +93,9 @@ export default function Sidebar({
           </div>
 
           <div className="input-group">
-            <label>Alternativas (K):</label>
+            <label htmlFor="route-count">Número de rotas</label>
             <input
-              type="number"
+              id="route-count" type="number"
               min="1"
               max="5"
               value={k}
@@ -102,35 +108,47 @@ export default function Sidebar({
             disabled={!origin || !dest}
             onClick={() => onPlanRoute(origin, dest, k)}
           >
-            Calcular Rota
+            Calcular rota
           </button>
 
           {route?.features?.length > 0 && (
             <div className="routes-list">
-              <h4 style={{ margin: '10px 0 5px', fontSize: '0.9rem' }}>Rotas Planeadas</h4>
+              <h4>Rotas encontradas</h4>
+              <p className="hint">Tempos estimados a partir da distância.</p>
               {route.features.map((f, i) => {
                 const rank = f.properties?.rank || (i + 1);
                 const isActive = selectedRouteRank === rank;
+                const duration = f.properties?.duration_min;
+                const hasDuration = Number.isFinite(duration);
+                const difference = hasDuration && Number.isFinite(primaryTime)
+                  ? Math.round((duration - primaryTime) * 10) / 10
+                  : 0;
                 return (
-                  <div
-                    key={i}
+                  <button
+                    type="button"
+                    key={rank}
+                    aria-pressed={isActive}
                     className={`route-info-card ${isActive ? 'active-route-card' : ''}`}
                     onClick={() => setSelectedRouteRank(rank)}
-                    style={{ cursor: 'pointer' }}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span className="route-summary">
                       <span className={`route-badge ${f.properties?.is_primary ? 'badge-primary' : 'badge-alt'}`}>
-                        {f.properties?.is_primary ? 'Principal' : `Alt ${i}`}
+                        {f.properties?.is_primary ? 'Principal' : `Alternativa ${i}`}
                       </span>
-                      <span style={{ fontSize: '0.8rem', fontWeight: 600 }}>{f.properties?.duration_min || 0} min</span>
-                    </div>
+                      <span className="route-time">{hasDuration ? routeTime.format(duration) + " min" : "—"}</span>
+                    </span>
+                    {f !== primaryRoute && difference !== 0 && (
+                      <span className="route-distance">
+                        {routeTime.format(Math.abs(difference))} min {difference > 0 ? "a mais" : "a menos"} que a principal
+                      </span>
+                    )}
                     <div className={`traffic-status status-${f.properties?.traffic_status || 'optimal'}`}>
-                      {(f.properties?.traffic_status || 'optimal').charAt(0).toUpperCase() + (f.properties?.traffic_status || 'optimal').slice(1)} Traffic
+                      {({ optimal: 'Fluido', moderate: 'Moderado', congested: 'Congestionado' })[f.properties?.traffic_status || 'optimal']}
                     </div>
-                    <div style={{ fontSize: '0.7rem', color: '#9ca3af' }}>
+                    <div className="route-distance">
                       Distância: {((f.properties?.length_m || 0) / 1000).toFixed(2)} km
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -144,7 +162,6 @@ export default function Sidebar({
       {/* Analytics Tab */}
       {activeTab === 'analytics' && children?.[1]}
 
-      <div className="footer">Baseado em OpenStreetMap · Pemba, Moçambique</div>
-    </div>
+    </aside>
   );
 }

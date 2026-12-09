@@ -3,6 +3,8 @@ import MapLayout from './components/MapLayout';
 import Sidebar from './components/Sidebar';
 import AnalyticsDashboard from './components/AnalyticsDashboard';
 
+const RoutePreview = React.lazy(() => import('./components/RoutePreview'));
+
 function resolveApiBase() {
   const v = import.meta.env.VITE_API_URL || '/api';
   if (v.startsWith('/')) {
@@ -15,7 +17,9 @@ function resolveApiBase() {
 const apiBase = resolveApiBase();
 
 export default function App() {
+  const [view3D, setView3D] = useState(false);
   const [vehicles, setVehicles] = useState([]);
+  const [vehicleFilter, setVehicleFilter] = useState("all");
   const [route, setRoute] = useState(null);
   const [roads, setRoads] = useState(null);
   const [heat, setHeat] = useState([]);
@@ -77,7 +81,7 @@ export default function App() {
 
             const alerting = data.pings.filter(v => v.geofence_alert);
             if (alerting.length > 0) {
-              setNotif(`⚠️ ALERTA: ${alerting.length} veículo(s) fora da zona segura!`);
+              setNotif(`ALERTA: ${alerting.length} veículo(s) fora da zona segura!`);
               setNotifType('alert');
             }
           } else if (data.type === 'traffic_update') {
@@ -112,7 +116,7 @@ export default function App() {
       }
     };
 
-    connectWebSocket();
+    reconnectTimeout = setTimeout(connectWebSocket, 0);
 
     return () => {
       isMounted = false;
@@ -140,16 +144,17 @@ export default function App() {
       setRoute(data);
       setSelectedRouteRank(1);
       const count = data.features ? data.features.length : 0;
-      showNotif(`✅ ${count} rota(s) calculada(s)!`, 'info');
+      showNotif(`${count} rota(s) calculada(s)!`, 'info');
     } catch (e) {
       console.error(e);
-      showNotif('❌ Falha ao calcular rota', 'alert');
+      showNotif('Falha ao calcular rota', 'alert');
     }
   };
 
   const handleReset = () => {
     setOrigin(null);
     setDest(null);
+    setView3D(false);
     setRoute(null);
     setSelectedRouteRank(1);
     showNotif('Seleção limpa', 'info');
@@ -187,10 +192,10 @@ export default function App() {
         body: JSON.stringify({ name, geometry }),
       });
       if (!res.ok) throw new Error(await res.text());
-      showNotif(`🛡️ Zona "${name}" criada!`, 'info');
+      showNotif(`Zona "${name}" criada!`, 'info');
       loadGeofences();
     } catch (e) {
-      showNotif('❌ Falha ao salvar zona', 'alert');
+      showNotif('Falha ao salvar zona', 'alert');
     }
   };
 
@@ -207,26 +212,25 @@ export default function App() {
   // Geofence panel content
   const geofencePanel = (
     <div key="geofence" className="control-group">
-      <h3>🛡️ Zonas de Geofence</h3>
+      <h3>Zonas monitorizadas</h3>
       <p className="hint">
-        Desenhe áreas poligonais personalizadas no mapa. Veículos fora dessas zonas geram alertas.
+        Os veículos geram alertas quando saem das zonas definidas.
       </p>
       <button
         className={`btn btn-primary ${drawing ? 'btn-drawing' : ''}`}
         onClick={() => { setDrawing(!drawing); setActiveTab('geofence'); }}
       >
-        {drawing ? '✏️ A desenhar... (clique no mapa)' : '✏️ Desenhar Nova Zona'}
+        {drawing ? 'Cancelar desenho' : 'Desenhar zona no mapa'}
       </button>
 
       {geofences.length === 0 ? (
         <p className="hint" style={{ textAlign: 'center', marginTop: '0.5rem' }}>
-          Nenhuma zona definida. A usar raio padrão de 5 km.
+          Sem zonas personalizadas. Aplica-se o raio de 5 km.
         </p>
       ) : (
         <div className="geofence-list">
           {geofences.map(zone => (
             <div key={zone.id} className="geofence-list-item">
-              <span className="geofence-zone-icon">🛡️</span>
               <span className="geofence-zone-name">{zone.name}</span>
               <button
                 className="geofence-delete-btn"
@@ -251,25 +255,12 @@ export default function App() {
     />
   );
 
+  const visibleVehicles = vehicleFilter === "all"
+    ? vehicles
+    : vehicles.filter((vehicle) => (vehicle.vehicle_type || "car") === vehicleFilter);
+
   return (
     <div className="app-layout">
-      <MapLayout
-        roads={roads}
-        route={route}
-        vehicles={vehicles}
-        heatPoints={heat}
-        trafficData={trafficData}
-        selectedRouteRank={selectedRouteRank}
-        picking={picking}
-        setPicking={setPicking}
-        setOrigin={setOrigin}
-        setDest={setDest}
-        userLocation={userLocation}
-        geofences={geofences}
-        drawing={drawing}
-        onZoneCreated={handleZoneCreated}
-      />
-
       <Sidebar
         origin={origin}
         dest={dest}
@@ -288,6 +279,49 @@ export default function App() {
       >
         {[geofencePanel, analyticsPanel]}
       </Sidebar>
+
+      <main className="map-workspace" aria-label="Mapa de tráfego de Pemba">
+        <MapLayout
+          roads={roads}
+          route={route}
+          vehicles={visibleVehicles}
+          heatPoints={heat}
+          trafficData={trafficData}
+          selectedRouteRank={selectedRouteRank}
+          picking={picking}
+          setPicking={setPicking}
+          setOrigin={setOrigin}
+          setDest={setDest}
+          userLocation={userLocation}
+          geofences={geofences}
+          drawing={drawing}
+          onZoneCreated={handleZoneCreated}
+        />
+        {route?.features?.length > 0 && !picking && !drawing && (
+          <>
+            {view3D && (
+              <React.Suspense fallback={<div className="route-map-loading">A carregar mapa 3D…</div>}>
+                <RoutePreview route={route} rank={selectedRouteRank} />
+              </React.Suspense>
+            )}
+            <button className="route-mode" aria-pressed={view3D} onClick={() => setView3D(!view3D)}>
+              {view3D ? 'Voltar ao mapa 2D' : 'Ver rota em 3D'}
+            </button>
+          </>
+        )}
+        <label className="vehicle-filter">
+          Veículos
+          <select value={vehicleFilter} onChange={(event) => setVehicleFilter(event.target.value)}>
+            <option value="all">Todos</option>
+            <option value="car">Carros</option>
+            <option value="motorcycle">Motorizadas</option>
+          </select>
+        </label>
+        <div className="map-legend" aria-label="Legenda de tráfego">
+          <span><i className="legend-line moderate" />Moderado</span>
+          <span><i className="legend-line congested" />Congestionado</span>
+        </div>
+      </main>
 
       {notif && (
         <div

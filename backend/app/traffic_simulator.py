@@ -29,8 +29,9 @@ FALLBACK_CENTER = (-12.973203, 40.517799)
 class VehicleAgent:
     """Represents a single vehicle in the simulation."""
 
-    def __init__(self, vid: str, graph: nx.MultiDiGraph):
+    def __init__(self, vid: str, graph: nx.MultiDiGraph, vehicle_type: str = "car"):
         self.id = vid
+        self.vehicle_type = vehicle_type
         self.graph = graph
         self.speed_kmh = random.uniform(20, 60)
         self.lat = FALLBACK_CENTER[0]
@@ -188,7 +189,10 @@ class TrafficSimulator:
         graph = routing_engine.get_graph()
         
         # Initialize agents
-        self.agents = [VehicleAgent(f"sim-{i:02d}", graph) for i in range(self.num_vehicles)]
+        self.agents = [
+            VehicleAgent(f"sim-{i:02d}", graph, "car" if i % 2 == 0 else "motorcycle")
+            for i in range(self.num_vehicles)
+        ]
         
         logging.info("Simulation started.")
         
@@ -235,6 +239,7 @@ class TrafficSimulator:
                 
                 batch.append({
                     "id": agent.id,
+                    "vehicle_type": agent.vehicle_type,
                     "lat": agent.lat,
                     "lon": agent.lon,
                     "speed_kmh": agent.speed_kmh,
